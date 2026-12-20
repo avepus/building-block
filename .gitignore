@@ -1,0 +1,14 @@
+# Slicer & exported mesh outputs (generate locally from scad/ files)
+*.stl
+*.3mf
+*.amf
+*.off
+*.csg
+*.gcode
+*.bgcode
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+*.bak
+*.swp
