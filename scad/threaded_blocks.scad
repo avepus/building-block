@@ -39,11 +39,16 @@ boss_h     = 4.0;   // Shear collar engagement depth per side
 boss_clear = 0.28;  // Radial slip-fit clearance (0.25-0.30 for PETG/PLA)
 
 /* [Thread Parameters (mm)] */
-thread_major_d   = 14.0;  // Nominal outer thread diameter
-thread_length    = 11.2;  // Protrusion past shoulder (~3.5 turns + alignment pilot)
-thread_pitch     = 2.8;   // Coarse FDM trapezoidal pitch
-thread_depth     = 1.25;  // Radial tooth height (minor_d = 11.5 mm)
-thread_clearance = 0.45;  // Radial thread clearance (0.35 PLA, 0.45 PETG)
+thread_major_d        = 14.0;  // Nominal outer thread diameter
+thread_length         = 11.2;  // Protrusion past shoulder (~3.5 turns + alignment pilot)
+thread_pitch          = 2.8;   // Coarse FDM trapezoidal pitch
+thread_depth          = 1.25;  // Radial tooth height (minor_d = 11.5 mm)
+thread_clearance      = 0.45;  // Radial thread clearance (0.35 PLA, 0.45 PETG)
+// Corner-alignment phase trim (deg) for a Beam + Double-Male Stud + Beam joint.
+// Compensates for hand-tightening compliance / print tolerance so square corners
+// line up flush when tightened. Increase if the top block still twists past aligned;
+// decrease if it stops short. (Each single male-female joint gets half this trim.)
+thread_align_trim_deg = 18.0;
 
 /* [Screwdriver Drive Slot (mm)] */
 enable_drive_slot = true; // Flathead screwdriver slot on both ends of Part 2 insert
@@ -475,11 +480,21 @@ module male_screw(major_d, length, pitch, depth) {
             cylinder(d1 = pilot_d, d2 = max(2.0, pilot_d - 2.0), h = tip_chamf);
     }
 
+    // Clock male thread phase so every single joint tightens at a multiple of 90 deg
+    // (180 deg), aligning corners on both Double-Male Stud assemblies (Part 1/2/3/5)
+    // and direct Male-Female beams (Part 4) without changing existing female sockets.
+    z_m0_rel        = -0.05 + undercut_h + 0.38 * pitch;
+    z_f0_rel        = 1.0; // Matches translate([0, 0, 1.0]) in female_socket()
+    dz_flank        = 0.26 * pitch * (thread_clearance / (depth + 0.15));
+    phi_tight_cad   = ((z_m0_rel - z_f0_rel + dz_flank) / pitch) * 360;
+    clock_phase_deg = phi_tight_cad + (thread_align_trim_deg / 2) - 180;
+
     // Helical trapezoidal thread ridge (tapers cleanly before pilot nose)
     thread_span = (length - pilot_h) - undercut_h - (0.76 * pitch);
     if (thread_span > pitch * 0.5) {
         translate([0, 0, undercut_h + 0.38 * pitch])
-            cgal_trapezoidal_thread(major_d, minor_d - 0.3, thread_span, pitch);
+            rotate([0, 0, clock_phase_deg])
+                cgal_trapezoidal_thread(major_d, minor_d - 0.3, thread_span, pitch);
     }
 }
 
