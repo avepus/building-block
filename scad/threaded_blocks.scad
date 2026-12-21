@@ -45,6 +45,11 @@ thread_pitch     = 2.8;   // Coarse FDM trapezoidal pitch
 thread_depth     = 1.25;  // Radial tooth height (minor_d = 11.5 mm)
 thread_clearance = 0.45;  // Radial thread clearance (0.35 PLA, 0.45 PETG)
 
+/* [Screwdriver Drive Slot (mm)] */
+enable_drive_slot = true; // Flathead screwdriver slot on both ends of Part 2 insert
+drive_slot_w      = 2.0;  // Slot width (fits regular flathead screwdrivers & printed turn key)
+drive_slot_depth  = 3.5;  // Total slot depth from tip (parallel walls + 45-deg self-supporting root)
+
 /* [Print Orientation] */
 // True = lays Part 1 (Female-Female Beam) flat horizontally for 2-4x higher bending strength,
 //        with a 45-deg teardrop axial core and anti-sag counterbore crown relief (no supports).
@@ -128,23 +133,40 @@ module female_female_beam(len, print_flat = beam_print_flat) {
 // ============================================================================
 // PART 2: Double-Male Shoulder Insert / Coupler
 // Prints horizontally flat on the build plate for maximum tensile strength.
+// Includes vertical flathead screwdriver slots on both ends (zero overhangs).
 // ============================================================================
 module double_male_stud() {
+    total_half_len = boss_h + thread_length;
+    eff_slot_depth = min(drive_slot_depth, thread_length);
+
     module raw_stud() {
-        union() {
-            // Central shear-relief collar (boss_h seats into each mating block)
-            translate([0, 0, -boss_h])
-                cylinder(d = boss_d, h = 2 * boss_h);
+        difference() {
+            union() {
+                // Central shear-relief collar (boss_h seats into each mating block)
+                translate([0, 0, -boss_h])
+                    cylinder(d = boss_d, h = 2 * boss_h);
 
-            // Center alignment ring groove (visual midpoint indicator)
-            // +Z male screw
-            translate([0, 0, boss_h - 0.05])
-                male_screw(thread_major_d, thread_length + 0.05, thread_pitch, thread_depth);
-
-            // -Z male screw (right-hand thread preserved under 180-deg rotation)
-            translate([0, 0, -boss_h + 0.05])
-                rotate([180, 0, 0])
+                // Center alignment ring groove (visual midpoint indicator)
+                // +Z male screw
+                translate([0, 0, boss_h - 0.05])
                     male_screw(thread_major_d, thread_length + 0.05, thread_pitch, thread_depth);
+
+                // -Z male screw (right-hand thread preserved under 180-deg rotation)
+                translate([0, 0, -boss_h + 0.05])
+                    rotate([180, 0, 0])
+                        male_screw(thread_major_d, thread_length + 0.05, thread_pitch, thread_depth);
+            }
+
+            // Flathead screwdriver drive slots on both ends:
+            // Oriented along local X (vertical in world Z when printed flat) so there are
+            // zero overhangs/bridging, with a 45-deg V-root for support-free upright prints too.
+            if (enable_drive_slot && drive_slot_w > 0 && eff_slot_depth > 0) {
+                translate([0, 0, total_half_len])
+                    screwdriver_slot_cutter(drive_slot_w, eff_slot_depth, thread_major_d + 2);
+                translate([0, 0, -total_half_len])
+                    rotate([180, 0, 0])
+                        screwdriver_slot_cutter(drive_slot_w, eff_slot_depth, thread_major_d + 2);
+            }
         }
     }
 
@@ -161,9 +183,32 @@ module double_male_stud() {
                 cube([2 * bound, 2 * bound, bound]);
         }
     } else {
-        translate([0, 0, boss_h + thread_length])
+        translate([0, 0, total_half_len])
             raw_stud();
     }
+}
+
+// Support-free flathead screwdriver slot cutter positioned at z = 0 cutting toward -Z.
+// Thin along Y, spanning full diameter along X (vertical in Z when stud prints flat).
+module screwdriver_slot_cutter(slot_w, slot_depth, span_x) {
+    hw    = slot_w / 2;
+    ch    = min(0.4, slot_depth * 0.25);             // 45-deg entry lead-in chamfer
+    v_h   = min(hw, max(0, slot_depth - ch));        // 45-deg self-supporting V-root height
+    par_d = slot_depth - v_h;                        // Parallel-wall depth from tip
+
+    rotate([0, 90, 0])
+        linear_extrude(height = span_x, center = true)
+            polygon([
+                [-1.0,        -(hw + ch)],
+                [ 0.0,        -(hw + ch)],
+                [ ch,         -hw],
+                [ par_d,      -hw],
+                [ slot_depth,  0],
+                [ par_d,       hw],
+                [ ch,          hw],
+                [ 0.0,         hw + ch],
+                [-1.0,         hw + ch]
+            ]);
 }
 
 // ============================================================================
