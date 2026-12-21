@@ -1,11 +1,14 @@
 // ============================================================================
-// Slim Fluted Quarter-Turn Bayonet / Cam-Lock Building Block System
+// Slim Fluted Bidirectional Quarter-Turn Bayonet Building Block System
 // ============================================================================
-// Alternative fast-connect system matching the slim 28 mm beam & 45 mm hub:
-//   - Push in & twist 90 deg clockwise to lock (auto-aligns square beam faces!)
-//   - Gentle helical cam-draw pulls mating blocks tight onto 17 mm shear collar
-//   - Built-in snap detent + shaft flex slot gives a tactile click at 90 deg
-//   - 45-deg bevelled lugs & internal cam grooves print 100% SUPPORT-FREE
+// Cube-compatible fast-connect system matching the slim 28 mm beam & 45 mm hub:
+//   - Bidirectional (+-90 deg) symmetric cam-lock: twist EITHER way to lock!
+//   - Cube-closing ready: push closing beams straight in (0 deg), then reach
+//     through the open opposite face of any 6-way hub with a flathead
+//     screwdriver (or Part 7 printed Turn Key) to twist ONLY the insert 90 deg
+//     — locking BOTH ends simultaneously without spinning the beam or hub!
+//   - Built-in symmetric detents + shaft flex slot click smoothly at 90 deg
+//   - 45-deg bevelled lugs & 360-deg cam grooves print 100% SUPPORT-FREE
 //   - Includes a Hybrid Bayonet-to-Thread Adapter to mix both block systems
 // ============================================================================
 
@@ -16,7 +19,8 @@
 // 4 = Hybrid Bayonet-to-Thread Adapter Insert (Connects Bayonet <-> Threaded blocks)
 // 5 = 90-Degree Gusseted Bayonet Corner Bracket (Prints flat on bed)
 // 6 = Quick Bayonet Fit-Test Plate (~15-min print to dial in click & fit)
-part = 1; // [1:Female-Female Bayonet Beam, 2:Double-Male Bayonet Insert, 3:6-Way Bayonet Hub, 4:Hybrid Bayonet-to-Thread Adapter, 5:90-Deg Bayonet Corner, 6:Quick Fit-Test Plate]
+// 7 = Kid-Safe Hub-Through Turn Key (Prints flat; locks cube inserts without metal tools)
+part = 1; // [1:Female-Female Bayonet Beam, 2:Double-Male Bayonet Insert, 3:6-Way Bayonet Hub, 4:Hybrid Bayonet-to-Thread Adapter, 5:90-Deg Bayonet Corner, 6:Quick Fit-Test Plate, 7:Kid-Safe Turn Key]
 
 /* [Beam & Hub Dimensions (mm)] */
 body_length  = 152.4; // 6 inches (use 76.2 for 3-in half-beam)
@@ -44,9 +48,10 @@ bayonet_len   = 11.2;  // Male bayonet head length beyond shear shoulder
 lug_angle     = 34.0;  // Angular span of each male lug (degrees)
 bayonet_clear = 0.35;  // Radial clearance on shaft & lugs (0.30 PLA, 0.35-0.40 PETG)
 axial_clear   = 0.20;  // Axial clearance at locked 90-deg dwell position
-cam_draw      = 0.65;  // Axial pull-in distance during 90-deg twist
-detent_bump   = 0.22;  // Radial snap-detent ridge height (0 = pure friction cam)
-enable_flex_slot = true; // Center compliance slot in male tip for smooth detent click
+cam_draw      = 0.45;  // Symmetric axial pull-in distance during +-90-deg twist
+detent_bump   = 0.25;  // Symmetric snap-detent ridge height framing 90/270 deg (0 = off)
+drive_slot_w  = 1.8;   // Tip slot width (fits flathead screwdriver + acts as flex slot)
+enable_flex_slot = true; // Center compliance & screwdriver drive slot in male tip
 
 /* [Hybrid Adapter Thread Parameters (matches threaded_blocks.scad)] */
 thread_major_d = 14.0;
@@ -54,9 +59,16 @@ thread_length  = 11.2;
 thread_pitch   = 2.8;
 thread_depth   = 1.25;
 
-/* [Insert Print Orientation] */
-// True = prints horizontally flat on bed with lugs horizontal (max strength, no supports)
-insert_print_flat = true;
+/* [Print Orientation] */
+// True = lays Part 1 (Female-Female Bayonet Beam) flat horizontally for 2-4x higher bending
+//        strength, clocking keyways horizontally (+-Y) with a 45-deg teardrop core & anti-sag crown.
+// False = stands Part 1 upright vertically for uniform layer lines on all 4 sides.
+beam_print_flat        = true;
+// When beam_print_flat = true: False omits the bed-facing bottom flute for max bed adhesion &
+// zero bridging; True keeps flutes on all 4 sides (short 7.4 mm bridge on bottom flute).
+flat_beam_bottom_flute = false;
+// True = prints Part 2 & Part 4 inserts horizontally flat on bed with lugs horizontal
+insert_print_flat      = true;
 
 /* [Corner Bracket Options (mm)] */
 corner_leg_len = 62.0;
@@ -80,29 +92,55 @@ if (part == 1) {
     bayonet_corner_bracket();
 } else if (part == 6) {
     bayonet_fit_test_plate();
+} else if (part == 7) {
+    kid_safe_turn_key();
 }
 
 // ============================================================================
 // PART 1: Female-Female Bayonet Fluted Beam
-// Keyways are aligned across both ends so a 90-deg twist locks beams flush & square.
+// Supports horizontal flat printing (default, 2-4x stronger) and upright printing.
+// Keyways are clocked horizontally (+-Y) when flat for cleanest overhang-free sockets.
 // ============================================================================
-module bayonet_female_female_beam(len) {
-    difference() {
-        fluted_beam_body(beam_width, len, edge_chamfer);
+module bayonet_female_female_beam(len, print_flat = beam_print_flat) {
+    module upright_beam() {
+        // Rotate sockets by 90 deg around Z when printing flat so entry keyways (0/180)
+        // face horizontally (+-Y world) while local +X faces bed (-Z) and -X faces ceiling (+Z).
+        sock_rot          = print_flat ? 90 : 0;
+        // Under rotate([0,0,90]) -> rotate([0,90,0]), socket +Y maps to world +Z ceiling on BOTH ends!
+        horiz_crown_dir   = print_flat ? [0, 1] : [0, 0];
+        skip_plus_x_flute = print_flat && !flat_beam_bottom_flute;
 
-        // Bottom (-Z) bayonet socket
-        bayonet_socket(through_core = enable_hollow_core);
+        difference() {
+            fluted_beam_body(beam_width, len, edge_chamfer, skip_plus_x = skip_plus_x_flute);
 
-        // Top (+Z) bayonet socket (180-deg flip preserves right-hand twist & face alignment)
-        translate([0, 0, len])
-            rotate([180, 0, 0])
-                bayonet_socket(through_core = enable_hollow_core);
+            // Bottom (-Z) bayonet socket
+            rotate([0, 0, sock_rot])
+                bayonet_socket(through_core = enable_hollow_core, crown_dir = horiz_crown_dir);
 
-        // Hollow axial core
-        if (enable_hollow_core) {
-            translate([0, 0, -0.1])
-                cylinder(d = core_d, h = len + 0.2);
+            // Top (+Z) bayonet socket
+            translate([0, 0, len])
+                rotate([180, 0, 0])
+                    rotate([0, 0, sock_rot])
+                        bayonet_socket(through_core = enable_hollow_core, crown_dir = horiz_crown_dir);
+
+            // Hollow axial core
+            if (enable_hollow_core) {
+                if (print_flat) {
+                    axial_teardrop_core(core_d, len);
+                } else {
+                    translate([0, 0, -0.1])
+                        cylinder(d = core_d, h = len + 0.2);
+                }
+            }
         }
+    }
+
+    if (print_flat) {
+        translate([-len / 2, 0, beam_width / 2])
+            rotate([0, 90, 0])
+                upright_beam();
+    } else {
+        upright_beam();
     }
 }
 
@@ -272,6 +310,52 @@ module bayonet_fit_test_plate() {
 }
 
 // ============================================================================
+// PART 7: Kid-Safe 3D-Printed Hub-Through Turn Key
+// Prints flat on bed (zero supports). Reaches straight through any open outer
+// face of the 45 mm 6-Way Hub to twist a cube-closing insert 90 deg.
+// ============================================================================
+module kid_safe_turn_key() {
+    shaft_len  = 44.0;   // Reaches 30+ mm through hub center + 14 mm grip clearance
+    key_shaft_d = 8.4;   // Clears 11.5 mm hub bore & 14.6 mm center tunnel easily
+    blade_t    = max(1.2, drive_slot_w - 0.32); // Slip-fit inside tip drive slot
+    blade_len  = 7.0;
+    blade_w    = shaft_d - 1.6;
+    handle_w   = 36.0;
+    handle_h   = 11.0;
+    key_thick  = key_shaft_d - 1.2; // Flat bottom & top for crisp flat printing
+
+    intersection() {
+        translate([0, 0, key_thick / 2]) {
+            union() {
+                // Rounded T-handle grip
+                hull() {
+                    translate([0, -handle_w / 2 + handle_h / 2, 0])
+                        cylinder(d = handle_h, h = key_thick, center = true);
+                    translate([0,  handle_w / 2 - handle_h / 2, 0])
+                        cylinder(d = handle_h, h = key_thick, center = true);
+                }
+
+                // Round guide shaft extending along +X
+                translate([handle_h / 2 - 2, 0, 0])
+                    rotate([0, 90, 0])
+                        cylinder(d = key_shaft_d, h = shaft_len + 2);
+
+                // Tapered flathead driver blade at tip (stands vertically in Z so full width prints strong!)
+                translate([handle_h / 2 + shaft_len - 0.5, 0, 0])
+                    hull() {
+                        cube([0.5, blade_w, blade_t], center = true);
+                        translate([blade_len, 0, 0])
+                            cube([0.5, blade_w - 1.4, blade_t - 0.2], center = true);
+                    }
+            }
+        }
+        // Clip cleanly flat on build plate (z = 0 to key_thick)
+        translate([-30, -30, 0])
+            cube([120, 60, key_thick]);
+    }
+}
+
+// ============================================================================
 // Bayonet Male Head & Female Cam-Lock Socket Modules
 // ============================================================================
 
@@ -321,10 +405,10 @@ module male_bayonet_head(bed_side = -1) {
             }
         }
 
-        // Vertical compliance slot between the two +-X lugs (runs along +-Y in head coords,
-        // which stands vertically in Z when printed flat -> zero bridging, uncut full lugs!).
-        if (enable_flex_slot && detent_bump > 0) {
-            slot_w   = 1.6;
+        // Vertical compliance & flathead-screwdriver drive slot between the two +-X lugs
+        // (stands vertically in Z when printed flat -> zero bridging, uncut full lugs!).
+        if (enable_flex_slot) {
+            slot_w   = drive_slot_w;
             slot_z0  = 1.2;
             translate([-slot_w / 2, -r_shaft - 1, slot_z0])
                 cube([slot_w, 2 * (r_shaft + 1), bayonet_len - slot_z0 + 1]);
@@ -389,7 +473,7 @@ module bayonet_lug_arc(r_in, r_out, z_start, ramp_h, crest_h, ang_span) {
 }
 
 // Female quarter-turn cam-lock socket (100% 45-deg self-supporting overhangs)
-module bayonet_socket(through_core = false) {
+module bayonet_socket(through_core = false, crown_dir = [0, 0]) {
     cb_d        = boss_d + 2 * boss_clear;
     bore_d      = shaft_d + 2 * bayonet_clear;
     f_lug_d     = lug_d + 2 * bayonet_clear;
@@ -407,8 +491,10 @@ module bayonet_socket(through_core = false) {
     extra_depth = 1.2;
 
     // 1. Counterbore pocket for 17 mm unthreaded shear collar + entry chamfer
-    translate([0, 0, -0.1])
+    translate([0, 0, -0.1]) {
         cylinder(d = cb_d, h = boss_h + 0.1);
+        horizontal_crown_relief(cb_d, boss_h + 0.1, crown_dir, max_extra = 0.85);
+    }
     translate([0, 0, -0.1])
         cylinder(d1 = cb_d + 1.4, d2 = cb_d, h = 1.5);
 
@@ -419,8 +505,10 @@ module bayonet_socket(through_core = false) {
 
     // 3. Central shaft bore + 45-deg bottom taper (no flat ceiling bridge)
     sock_end_z = boss_h + bayonet_len + extra_depth;
-    translate([0, 0, boss_h - 0.1])
+    translate([0, 0, boss_h - 0.1]) {
         cylinder(d = bore_d, h = bayonet_len + extra_depth + 0.1);
+        horizontal_crown_relief(bore_d, bayonet_len + extra_depth + 0.1, crown_dir, max_extra = 0.65);
+    }
 
     target_d   = through_core ? min(core_d, bore_d) : 2.0;
     end_cone_h = (bore_d - target_d) / 2;
@@ -444,20 +532,18 @@ module bayonet_socket(through_core = false) {
             );
     }
 
-    // 5. Two opposing quarter-turn helical cam grooves (0 -> 90 deg clockwise tighten)
-    for (base_ang = [0, 180]) {
-        rotate([0, 0, base_ang])
-            bayonet_cam_groove(
-                r_in        = r_in,
-                r_out       = r_out,
-                z_entry     = z_entry_bot,
-                z_lock      = z_lock_bot,
-                ramp_h      = ramp_h,
-                crest_h     = f_crest_h,
-                lug_ang     = lug_angle,
-                detent      = detent_bump
-            );
-    }
+    // 5. Bidirectional 360-deg symmetric cam groove (twist +90 OR -90 deg to lock!)
+    // Allows both hand-twisting either way AND locking both ends of a cube insert
+    // simultaneously with a single 90-deg turn via screwdriver/Turn Key.
+    bayonet_cam_groove_bidirectional(
+        r_in    = r_in,
+        r_out   = r_out,
+        z_entry = z_entry_bot,
+        z_lock  = z_lock_bot,
+        crest_h = f_crest_h,
+        lug_ang = lug_angle,
+        detent  = detent_bump
+    );
 }
 
 // Axial push-in slot from counterbore floor up to cam groove start, capped by a 45-deg roof
@@ -503,37 +589,39 @@ module bayonet_entry_keyway(r_in, r_out, z_from, z_top_crest, ramp_h, ang_span) 
     );
 }
 
-// Quarter-turn helical cam groove with smooth detent ridge and hard stop at 90.0 deg
-module bayonet_cam_groove(r_in, r_out, z_entry, z_lock, ramp_h, crest_h, lug_ang, detent) {
-    ang_start = -lug_ang / 2 - 2.0;
-    // Hard stop positioned so lug center (half-width = lug_ang/2) stops square at 90.0 deg
-    ang_end   = 90.0 + (lug_ang / 2) + 0.6;
-    total_ang = ang_end - ang_start;
-    steps     = max(28, ceil((total_ang / 360) * $fn * 2));
+// Closed 360-deg bidirectional cam groove:
+//   - Entry keyways at 0 / 180 deg (z = z_entry)
+//   - Smooth symmetric cam-draw peaking at locked dwell zones 90 / 270 deg (z = z_lock)
+//   - Symmetric detent ridges framing both sides of 90 & 270 deg (at +-26 deg from lock)
+//   - Pure 45-deg lower & upper wall slopes everywhere (100% support-free!)
+module bayonet_cam_groove_bidirectional(r_in, r_out, z_entry, z_lock, crest_h, lug_ang, detent) {
+    steps = max(120, $fn * 2);
 
-    // Detent ridge centered just behind trailing edge of lug when lug center is at 90 deg:
-    // Trailing edge at lock = 90 - lug_ang/2 (~73 deg); place smooth ridge around 63 deg.
-    det_center = 90.0 - (lug_ang / 2) - 9.0;
-    det_half_w = 8.0;
+    // Locked lug at 90 deg spans [90 - lug_ang/2, 90 + lug_ang/2] (d90 <= 17 deg).
+    // Place symmetric detent ridges at d90 = 26 deg (spanning 18.5..33.5 deg),
+    // leaving a clean zero-interference locked pocket at 90 & 270 deg.
+    det_center_d90 = (lug_ang / 2) + 9.0;
+    det_half_w     = 7.5;
 
-    // Nominal male lug radius is (lug_d / 2); detent pinches slightly inward past lug_d/2
-    r_lug_nom  = lug_d / 2;
-    r_det_min  = r_lug_nom - detent;
+    r_lug_nom = lug_d / 2;
+    r_det_min = r_lug_nom - detent;
 
     pts = [
-        for (i = [0 : steps])
+        for (i = [0 : steps - 1])
             let (
-                ang = ang_start + (i / steps) * total_ang,
-                // Helical cam-draw ramps smoothly from 0 deg to 76 deg, then dwells flat to hard stop
-                cam_u = min(1.0, max(0.0, ang / 76.0)),
+                ang = (i / steps) * 360.0,
+                // Angular distance from nearest locked center (90 or 270 deg): 0..90
+                d90 = abs((ang % 180.0) - 90.0),
+                // Symmetric cam-draw: 0 near keyways (d90 >= 74), 1 in lock dwell (d90 <= 16)
+                cam_u = min(1.0, max(0.0, (74.0 - d90) / (74.0 - 16.0))),
                 z0    = z_entry + (z_lock - z_entry) * cam_u,
-                // Smooth cosine detent bump on outer groove wall around det_center
-                d_dist = abs(ang - det_center),
-                det_k  = (detent > 0 && d_dist < det_half_w)
-                         ? 0.5 * (1.0 + cos(180.0 * d_dist / det_half_w))
-                         : 0.0,
+                // Symmetric cosine detent ridges at d90 = det_center_d90
+                d_det = abs(d90 - det_center_d90),
+                det_k = (detent > 0 && d_det < det_half_w)
+                        ? 0.5 * (1.0 + cos(180.0 * d_det / det_half_w))
+                        : 0.0,
                 ro    = r_out - (r_out - r_det_min) * det_k,
-                // Keep 45-deg lower & upper wall slopes everywhere
+                // Exact 45-deg self-supporting ramps everywhere
                 rh    = ro - r_in,
                 ca    = cos(ang),
                 sa    = sin(ang)
@@ -546,9 +634,13 @@ module bayonet_cam_groove(r_in, r_out, z_entry, z_lock, ramp_h, crest_h, lug_ang
             ]
     ];
 
-    side_faces = [
+    // Closed toroidal ring (wraps seamlessly from i = steps-1 back to 0)
+    faces = [
         for (i = [0 : steps - 1])
-            let (a = i * 4, b = (i + 1) * 4)
+            let (
+                a = i * 4,
+                b = ((i + 1) % steps) * 4
+            )
             each [
                 [a + 0, a + 1, b + 1, b + 0],
                 [a + 1, a + 2, b + 2, b + 1],
@@ -557,21 +649,17 @@ module bayonet_cam_groove(r_in, r_out, z_entry, z_lock, ramp_h, crest_h, lug_ang
             ]
     ];
 
-    start_cap = [[0, 3, 2, 1]];
-    last      = steps * 4;
-    end_cap   = [[last + 0, last + 1, last + 2, last + 3]];
-
     polyhedron(
         points    = pts,
-        faces     = concat(start_cap, side_faces, end_cap),
-        convexity = 8
+        faces     = faces,
+        convexity = 10
     );
 }
 
 // ============================================================================
 // Shared Body, Fluting & Hybrid Screw Helpers
 // ============================================================================
-module fluted_beam_body(w, len, c) {
+module fluted_beam_body(w, len, c, skip_plus_x = false) {
     z1 = end_collar_len;
     z2 = len - end_collar_len;
     flute_span = z2 - z1;
@@ -580,11 +668,42 @@ module fluted_beam_body(w, len, c) {
         chamfered_box(w, w, len, c);
 
         if (enable_flutes && flute_span > (2 * flute_depth + 6.0) && flute_width > (2 * flute_depth + 2.0)) {
-            for (ang = [0, 90, 180, 270]) {
+            angles = skip_plus_x ? [90, 180, 270] : [0, 90, 180, 270];
+            for (ang = angles) {
                 rotate([0, 0, ang])
                     flute_cutter_plus_x(w, z1, z2, flute_width, flute_depth);
             }
         }
+    }
+}
+
+// 45-deg self-supporting teardrop axial core (crest toward local -X -> world +Z when flat)
+module axial_teardrop_core(d, len) {
+    r = d / 2;
+    translate([0, 0, -0.1])
+        linear_extrude(height = len + 0.2)
+            hull() {
+                circle(d = d);
+                translate([-r * 1.22, 0])
+                    square([0.4, r * 0.36], center = true);
+            }
+}
+
+// Truncated 45-deg crown relief for horizontal circular pockets (prevents top-layer sag binding)
+module horizontal_crown_relief(d, h, crown_dir = [0, 0], max_extra = 0.85) {
+    dir_len = norm(crown_dir);
+    if (dir_len > 0.1) {
+        r = d / 2;
+        ang = atan2(crown_dir[1], crown_dir[0]);
+        apex_r = min(r * 1.38, r + max_extra);
+        flat_w = max(0.8, 2 * (r * 1.4142 - apex_r));
+        rotate([0, 0, ang])
+            linear_extrude(height = h)
+                hull() {
+                    circle(r = r);
+                    translate([apex_r - 0.1, 0])
+                        square([0.2, flat_w], center = true);
+                }
     }
 }
 

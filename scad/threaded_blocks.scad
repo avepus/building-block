@@ -45,9 +45,16 @@ thread_pitch     = 2.8;   // Coarse FDM trapezoidal pitch
 thread_depth     = 1.25;  // Radial tooth height (minor_d = 11.5 mm)
 thread_clearance = 0.45;  // Radial thread clearance (0.35 PLA, 0.45 PETG)
 
-/* [Insert Print Orientation] */
-// True = lays flat on bed with slight bottom D-cut for maximum layer strength & no supports
-stud_print_flat = true;
+/* [Print Orientation] */
+// True = lays Part 1 (Female-Female Beam) flat horizontally for 2-4x higher bending strength,
+//        with a 45-deg teardrop axial core and anti-sag counterbore crown relief (no supports).
+// False = stands Part 1 upright vertically for uniform layer lines on all 4 sides.
+beam_print_flat        = true;
+// When beam_print_flat = true: False omits the bed-facing bottom flute for max bed adhesion &
+// zero bridging; True keeps flutes on all 4 sides (short 7.4 mm bridge on bottom flute).
+flat_beam_bottom_flute = false;
+// True = lays Part 2 (Double-Male Insert) flat on bed with slight D-cut for max tensile strength
+stud_print_flat        = true;
 
 /* [Corner Bracket Options (mm)] */
 corner_leg_len = 62.0;  // Length of each leg from outer corner on Part 5
@@ -75,25 +82,46 @@ if (part == 1) {
 
 // ============================================================================
 // PART 1: Female-Female Slim Fluted Beam
-// Prints vertically on end with ZERO supports.
+// Supports both horizontal flat printing (default, 2-4x stronger) and upright printing.
 // ============================================================================
-module female_female_beam(len) {
-    difference() {
-        fluted_beam_body(beam_width, len, edge_chamfer);
+module female_female_beam(len, print_flat = beam_print_flat) {
+    module upright_beam() {
+        // In horizontal print mode: after rotate([0, 90, 0]), local +X points to -Z (bed)
+        // and local -X points to +Z (ceiling).
+        skip_plus_x_flute = print_flat && !flat_beam_bottom_flute;
+        horiz_crown_dir   = print_flat ? [-1, 0] : [0, 0];
 
-        // Bottom (-Z) counterbored threaded socket
-        counterbored_socket(through_core = enable_hollow_core);
+        difference() {
+            fluted_beam_body(beam_width, len, edge_chamfer, skip_plus_x = skip_plus_x_flute);
 
-        // Top (+Z) counterbored threaded socket
-        translate([0, 0, len])
-            rotate([180, 0, 0])
-                counterbored_socket(through_core = enable_hollow_core);
+            // Bottom (-Z local -> -X world) counterbored threaded socket
+            counterbored_socket(through_core = enable_hollow_core, crown_dir = horiz_crown_dir);
 
-        // Hollow axial core connecting both sockets
-        if (enable_hollow_core) {
-            translate([0, 0, -0.1])
-                cylinder(d = core_d, h = len + 0.2);
+            // Top (+Z local -> +X world) counterbored threaded socket
+            // Note: rotate([180, 0, 0]) preserves X, so local -X still points to +Z world ceiling!
+            translate([0, 0, len])
+                rotate([180, 0, 0])
+                    counterbored_socket(through_core = enable_hollow_core, crown_dir = horiz_crown_dir);
+
+            // Hollow axial core connecting both sockets
+            if (enable_hollow_core) {
+                if (print_flat) {
+                    // 45-deg teardrop tunnel (pointing toward local -X -> world +Z ceiling)
+                    axial_teardrop_core(core_d, len);
+                } else {
+                    translate([0, 0, -0.1])
+                        cylinder(d = core_d, h = len + 0.2);
+                }
+            }
         }
+    }
+
+    if (print_flat) {
+        translate([-len / 2, 0, beam_width / 2])
+            rotate([0, 90, 0])
+                upright_beam();
+    } else {
+        upright_beam();
     }
 }
 
@@ -263,7 +291,7 @@ module fit_test_plate() {
 // ============================================================================
 // Shared Body & Fluting Geometry
 // ============================================================================
-module fluted_beam_body(w, len, c) {
+module fluted_beam_body(w, len, c, skip_plus_x = false) {
     z1 = end_collar_len;
     z2 = len - end_collar_len;
     flute_span = z2 - z1;
@@ -271,13 +299,44 @@ module fluted_beam_body(w, len, c) {
     difference() {
         chamfered_box(w, w, len, c);
 
-        // Cut 45-degree self-supporting flutes on all 4 faces if beam is long enough
+        // Cut 45-degree self-supporting flutes on faces (skip +X face if resting flat on bed)
         if (enable_flutes && flute_span > (2 * flute_depth + 6.0) && flute_width > (2 * flute_depth + 2.0)) {
-            for (ang = [0, 90, 180, 270]) {
+            angles = skip_plus_x ? [90, 180, 270] : [0, 90, 180, 270];
+            for (ang = angles) {
                 rotate([0, 0, ang])
                     flute_cutter_plus_x(w, z1, z2, flute_width, flute_depth);
             }
         }
+    }
+}
+
+// 45-deg self-supporting teardrop axial core (crest toward local -X -> world +Z when flat)
+module axial_teardrop_core(d, len) {
+    r = d / 2;
+    translate([0, 0, -0.1])
+        linear_extrude(height = len + 0.2)
+            hull() {
+                circle(d = d);
+                translate([-r * 1.22, 0])
+                    square([0.4, r * 0.36], center = true);
+            }
+}
+
+// Truncated 45-deg crown relief for horizontal circular pockets (prevents top-layer sag binding)
+module horizontal_crown_relief(d, h, crown_dir = [0, 0], max_extra = 0.85) {
+    dir_len = norm(crown_dir);
+    if (dir_len > 0.1) {
+        r = d / 2;
+        ang = atan2(crown_dir[1], crown_dir[0]);
+        apex_r = min(r * 1.38, r + max_extra);
+        flat_w = max(0.8, 2 * (r * 1.4142 - apex_r));
+        rotate([0, 0, ang])
+            linear_extrude(height = h)
+                hull() {
+                    circle(r = r);
+                    translate([apex_r - 0.1, 0])
+                        square([0.2, flat_w], center = true);
+                }
     }
 }
 
@@ -314,15 +373,17 @@ module chamfered_box_corner(w, h, len, c) {
 // ============================================================================
 // Shared Counterbored Socket & Trapezoidal Thread Modules
 // ============================================================================
-module counterbored_socket(through_core = false) {
+module counterbored_socket(through_core = false, crown_dir = [0, 0]) {
     cb_d        = boss_d + 2 * boss_clear;
     f_minor_d   = (thread_major_d - 2 * thread_depth) + 2 * thread_clearance;
     taper_h     = (cb_d - f_minor_d) / 2; // 45-degree self-supporting transition
     extra_depth = 1.5;
 
-    // 1. Slip-fit counterbore pocket for unthreaded shear collar
-    translate([0, 0, -0.1])
+    // 1. Slip-fit counterbore pocket for unthreaded shear collar (+ horizontal anti-sag crown)
+    translate([0, 0, -0.1]) {
         cylinder(d = cb_d, h = boss_h + 0.1);
+        horizontal_crown_relief(cb_d, boss_h + 0.1, crown_dir, max_extra = 0.85);
+    }
 
     // 2. Entry chamfer on outer counterbore rim
     translate([0, 0, -0.1])
@@ -333,8 +394,10 @@ module counterbored_socket(through_core = false) {
         cylinder(d1 = cb_d, d2 = f_minor_d, h = taper_h + 0.05);
 
     // 4. Recessed female trapezoidal thread socket
-    translate([0, 0, boss_h])
+    translate([0, 0, boss_h]) {
         female_socket(thread_major_d, thread_length, thread_pitch, thread_depth, thread_clearance, extra_depth);
+        horizontal_crown_relief(f_minor_d, thread_length + extra_depth, crown_dir, max_extra = 0.65);
+    }
 
     // 5. 45-degree taper at bottom of socket (avoids flat ceiling bridge in vertical prints)
     sock_end_z = boss_h + thread_length + extra_depth;
